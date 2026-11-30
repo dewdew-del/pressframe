@@ -38,14 +38,14 @@ void main() {
     expect(session.selected!.quarterTurns, 3);
   });
 
-  testWidgets('dragging the crop rect moves it, as one undo step', (tester) async {
+  testWidgets('dragging moves the photo behind the frame, as one undo step', (tester) async {
     final session = await pumpShell(tester);
     expect(find.byType(CropView), findsOneWidget);
 
     await tester.drag(find.byType(CropView), const Offset(40, 0));
     await tester.pump();
     final moved = session.selected!.crop!;
-    expect(moved.left, greaterThan(start.left));
+    expect(moved.left, lessThan(start.left)); // photo moved right, so the crop moved left
     expect(moved.width, closeTo(start.width, 1e-9));
     expect(moved.top, closeTo(start.top, 1e-9));
 
@@ -87,6 +87,16 @@ void main() {
     expect(f.left, closeTo(0.1, 1e-9));
     expect(f.top, closeTo(0.3, 1e-9));
     expect(f.bottomRight, start.bottomRight);
+  });
+
+  test('zoomCrop keeps the shape and stays in bounds', () {
+    const bounds = Rect.fromLTWH(0, 0, 1, 1);
+    final z = zoomCrop(start, 0.5, bounds);
+    expect(z.center, start.center);
+    expect(z.width, closeTo(start.width * 0.5, 1e-9));
+    expect(z.height, closeTo(start.height * 0.5, 1e-9));
+    final out = zoomCrop(start, 10, bounds); // can't zoom out past the photo
+    expect(out.left >= -1e-9 && out.right <= 1 + 1e-9 && out.top >= -1e-9 && out.bottom <= 1 + 1e-9, true);
   });
 
   testWidgets('the grid tool shows and hides the grid', (tester) async {

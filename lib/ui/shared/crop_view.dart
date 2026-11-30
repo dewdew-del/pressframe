@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../engine/geometry.dart';
@@ -48,8 +49,17 @@ Rect resizeCrop(
   return Rect.fromLTWH(sx > 0 ? anchor.dx : anchor.dx - w, sy > 0 ? anchor.dy : anchor.dy - h, w, h);
 }
 
-/// Shows the whole rotated photo with a crop rectangle to drag (inside) or resize (corners).
-/// When the photo's output shape has an aspect, the rectangle keeps that shape.
+/// [rect] scaled by [factor] about its center (shape kept), clamped to [bounds].
+Rect zoomCrop(Rect rect, double factor, Rect bounds) {
+  final maxF = math.min(bounds.width / rect.width, bounds.height / rect.height);
+  final minF = _minSide / math.min(rect.width, rect.height);
+  final f = minF <= maxF ? factor.clamp(minF, maxF).toDouble() : 1.0;
+  final z = Rect.fromCenter(center: rect.center, width: rect.width * f, height: rect.height * f);
+  return moveCrop(z, Offset.zero, bounds);
+}
+
+/// A fixed crop frame with the photo behind it. Dragging (or pinch / scroll wheel) moves
+/// and zooms the photo; dragging a corner reshapes the frame. What sits inside is the crop.
 class CropView extends StatefulWidget {
   final Session session;
   final Renderer? renderer; // null in widget tests
@@ -67,9 +77,10 @@ class CropView extends StatefulWidget {
 }
 
 class _CropViewState extends State<CropView> {
-  Alignment? _corner; // corner being resized; null while moving
-  Rect? _startRect;
-  Offset? _startPointer; // normalized
+  Alignment? _corner; // corner being resized; null while moving the photo
+  Rect? _startRect; // normalized crop at gesture start
+  Offset? _startPointer; // widget pixels
+  Rect? _startPhoto; // photo placement at gesture start (held still while a corner is dragged)
 
   static const _corners = [
     Alignment.topLeft,
@@ -95,52 +106,85 @@ class _CropViewState extends State<CropView> {
             final box = constraints.biggest.shortestSide > 96
                 ? constraints.biggest - const Offset(48, 48) as Size
                 : constraints.biggest;
-            final fitted = fitSize(box, oriented.width / oriented.height);
-            final photo = Alignment.center.inscribe(fitted, Offset.zero & constraints.biggest);
             final bounds = insetForStraighten(oriented, item.straighten);
             final aspect = session.shapeFor(item).aspect;
             final rect = exportCrop(item, aspect);
 
-            Offset normalized(Offset local) => Offset(
-              (local.dx - photo.left) / photo.width,
-              (local.dy - photo.top) / photo.height,
-            );
+            // The frame is the crop fitted to the view; the photo sits behind it so the crop
+            // fills the frame. While a corner is dragged the photo holds still.
+            final Rect photo;
+            if (_corner != null && _startPhoto != null) {
+              photo = _startPhoto!;
+            } else {
+              final cropPx = Size(rect.width * oriented.width, rect.height * oriented.height);
+              final frame = Alignment.center.inscribe(
+                fitSize(box, cropPx.width / cropPx.height),
+                Offset.zero & constraints.biggest,
+              );
+              final pw = frame.width / rect.width, ph = frame.height / rect.height;
+              photo = Rect.fromLTWH(frame.left - rect.left * pw, frame.top - rect.top * ph, pw, ph);
+            }
+
+            Offset normalizedIn(Rect p, Offset local) =>
+                Offset((local.dx - p.left) / p.width, (local.dy - p.top) / p.height);
             Offset pixels(Offset n) =>
                 Offset(photo.left + n.dx * photo.width, photo.top + n.dy * photo.height);
 
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onPanStart: (d) {
-                final p = d.localPosition;
-                _corner = null;
-                for (final c in _corners) {
-                  if ((pixels(c.withinRect(rect)) - p).distance < 28) _corner = c;
-                }
-                final inside = rect.contains(normalized(p));
-                _startRect = _corner != null || inside ? rect : null;
-                _startPointer = normalized(p);
+            return Listener(
+              onPointerSignal: (e) {
+                if (e is! PointerScrollEvent) return;
+                final next = zoomCrop(rect, e.scrollDelta.dy > 0 ? 1.1 : 1 / 1.1, bounds);
+                session.updateLive((i) => i.copyWith(crop: () => next), commit: true);
               },
-              onPanUpdate: (d) {
-                final start = _startRect;
-                if (start == null) return;
-                final p = normalized(d.localPosition);
-                final next = _corner == null
-                    ? moveCrop(start, p - _startPointer!, bounds)
-                    : resizeCrop(start, _corner!, p, bounds, oriented, aspect);
-                session.updateLive((i) => i.copyWith(crop: () => next), commit: false);
-              },
-              onPanEnd: (_) {
-                if (_startRect != null) session.updateLive((i) => i, commit: true);
-                _startRect = null;
-              },
-              child: CustomPaint(
-                size: Size.infinite,
-                painter: _CropPainter(
-                  session: session,
-                  renderer: widget.renderer,
-                  image: image,
-                  photo: photo,
-                  rect: Rect.fromPoints(pixels(rect.topLeft), pixels(rect.bottomRight)),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onScaleStart: (d) {
+                  final p = d.localFocalPoint;
+                  _corner = null;
+                  if (d.pointerCount == 1) {
+                    for (final c in _corners) {
+                      if ((pixels(c.withinRect(rect)) - p).distance < 28) _corner = c;
+                    }
+                  }
+                  _startRect = rect;
+                  _startPointer = p;
+                  _startPhoto = photo;
+                },
+                onScaleUpdate: (d) {
+                  final start = _startRect, startPhoto = _startPhoto;
+                  if (start == null || startPhoto == null) return;
+                  final Rect next;
+                  if (_corner != null) {
+                    final p = normalizedIn(startPhoto, d.localFocalPoint);
+                    next = resizeCrop(start, _corner!, p, bounds, oriented, aspect);
+                  } else {
+                    // Moving the photo right shows more of its left side: the crop moves left.
+                    final delta = d.localFocalPoint - _startPointer!;
+                    final shift = Offset(-delta.dx / startPhoto.width, -delta.dy / startPhoto.height);
+                    next = moveCrop(zoomCrop(start, 1 / d.scale, bounds), shift, bounds);
+                  }
+                  session.updateLive((i) => i.copyWith(crop: () => next), commit: false);
+                },
+                onScaleEnd: (_) {
+                  if (_startRect != null) session.updateLive((i) => i, commit: true);
+                  // Re-fit the new frame to the view once a corner is let go.
+                  setState(() {
+                    _startRect = null;
+                    _startPhoto = null;
+                    _corner = null;
+                  });
+                },
+                child: ClipRect(
+                  child: CustomPaint(
+                    size: Size.infinite,
+                    painter: _CropPainter(
+                      session: session,
+                      renderer: widget.renderer,
+                      image: image,
+                      photo: photo,
+                      rect: Rect.fromPoints(pixels(rect.topLeft), pixels(rect.bottomRight)),
+                    ),
+                  ),
                 ),
               ),
             );
@@ -190,9 +234,9 @@ class _CropPainter extends CustomPainter {
     } else {
       canvas.drawRect(photo, Paint()..color = const Color(0xFF3A3A3A));
     }
-    // Dim what will be cut away.
+    // Dim everything outside the frame.
     canvas.drawPath(
-      Path.combine(PathOperation.difference, Path()..addRect(photo), Path()..addRect(rect)),
+      Path.combine(PathOperation.difference, Path()..addRect(Offset.zero & size), Path()..addRect(rect)),
       Paint()..color = const Color(0xA0000000),
     );
     final line = Paint()
