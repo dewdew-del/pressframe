@@ -89,11 +89,15 @@ class _DesktopShellState extends State<DesktopShell> {
         builder: (context) => Dialog(
           insetPadding: const EdgeInsets.all(32),
           clipBehavior: Clip.antiAlias,
-          child: TemplateEditor(
-            session: session,
-            library: widget.library!,
-            renderer: widget.renderer,
-            initial: initial,
+          shape: const RoundedRectangleBorder(), // rounded corners would cut into the photo
+          child: _compact(
+            context,
+            TemplateEditor(
+              session: session,
+              library: widget.library!,
+              renderer: widget.renderer,
+              initial: initial,
+            ),
           ),
         ),
       );
@@ -284,6 +288,11 @@ class _DesktopShellState extends State<DesktopShell> {
                       onPressed: session.selected == null ? null : session.resetEdit,
                       icon: const Icon(Icons.restart_alt),
                     ),
+                    IconButton(
+                      tooltip: 'Remove from list (file is kept)',
+                      onPressed: session.selected == null ? null : () => session.remove(session.selectedIndex),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
                   ],
                 ),
                 ),
@@ -304,20 +313,8 @@ class _DesktopShellState extends State<DesktopShell> {
               color: panelColor,
               borderRadius: BorderRadius.circular(12),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CropTools(session: session),
-                      TextButton(
-                        onPressed: () => setState(() => _cropping = false),
-                        child: const Text('Done'),
-                      ),
-                    ],
-                  ),
-                ),
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: _cropBar(),
               ),
             ),
           ),
@@ -357,6 +354,87 @@ class _DesktopShellState extends State<DesktopShell> {
       _cropping = false;
     });
   }
+
+  /// One slim row over the photo: rotate, straighten, reset, done.
+  Widget _cropBar() => ListenableBuilder(
+    listenable: Listenable.merge([session, session.liveEdit]), // liveEdit fires during a drag
+    builder: (context, _) {
+      final item = session.selected;
+      final on = item != null;
+      void rotate(int turns) => session.updateSelected(
+        (i) => i.copyWith(quarterTurns: (i.quarterTurns + turns) % 4, crop: () => null),
+      );
+      final angle = item?.straighten ?? 0;
+      return IconButtonTheme(
+        data: IconButtonThemeData(
+          style: IconButton.styleFrom(
+            iconSize: 18,
+            padding: const EdgeInsets.all(6),
+            minimumSize: const Size(32, 32),
+            visualDensity: VisualDensity.compact,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              IconButton(tooltip: 'Rotate left', onPressed: on ? () => rotate(3) : null, icon: const Icon(Icons.rotate_left)),
+              IconButton(tooltip: 'Rotate right', onPressed: on ? () => rotate(1) : null, icon: const Icon(Icons.rotate_right)),
+              Expanded(
+                child: Tooltip(
+                  message: 'Straighten',
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 2,
+                      overlayShape: SliderComponentShape.noOverlay,
+                    ),
+                    child: Slider(
+                      min: -15,
+                      max: 15,
+                      value: angle.clamp(-15.0, 15.0),
+                      onChanged: on
+                          ? (v) => session.updateLive((i) => i.copyWith(straighten: v), commit: false)
+                          : null,
+                      onChangeEnd: (v) => session.updateLive((i) => i.copyWith(straighten: v), commit: true),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 40,
+                child: Text('${angle.toStringAsFixed(1)}°', textAlign: TextAlign.right, style: const TextStyle(fontSize: 12)),
+              ),
+              IconButton(
+                tooltip: 'Reset crop',
+                onPressed: on ? () => session.updateSelected((i) => i.copyWith(crop: () => null, straighten: 0)) : null,
+                icon: const Icon(Icons.restart_alt),
+              ),
+              IconButton(
+                tooltip: 'Done',
+                onPressed: () => setState(() => _cropping = false),
+                icon: Icon(Icons.check, color: accentColor),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
+  /// Smaller text and tighter controls for panels that sit over or beside the photo.
+  /// It scales from the user's own text size, so the Appearance setting still counts.
+  Widget _compact(BuildContext context, Widget child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(
+      textScaler: TextScaler.linear(MediaQuery.textScalerOf(context).scale(1) * 0.85),
+    ),
+    child: Theme(
+      data: Theme.of(context).copyWith(
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      child: child,
+    ),
+  );
 
   Widget _topBar() => Container(
     color: panelColor,
@@ -518,7 +596,7 @@ class _DesktopShellState extends State<DesktopShell> {
     child: Row(
       children: [
         Expanded(
-          child: Filmstrip(session: session, thumbnails: actions.thumbnails),
+          child: Filmstrip(session: session, thumbnails: actions.thumbnails, tileMenu: false),
         ),
         ListenableBuilder(
           listenable: session,

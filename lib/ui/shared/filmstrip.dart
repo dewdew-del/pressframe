@@ -17,7 +17,8 @@ const _tileExtent = 84.0;
 class Filmstrip extends StatefulWidget {
   final Session session;
   final ThumbnailLoader? thumbnails; // null in widget tests: gray tiles
-  const Filmstrip({super.key, required this.session, this.thumbnails});
+  final bool tileMenu; // phone only; the laptop has these buttons on the photo
+  const Filmstrip({super.key, required this.session, this.thumbnails, this.tileMenu = true});
 
   @override
   State<Filmstrip> createState() => _FilmstripState();
@@ -74,6 +75,8 @@ class _FilmstripState extends State<Filmstrip> {
               selected: index == session.selectedIndex,
               thumbnails: widget.thumbnails,
               onTap: () => session.select(index),
+              onRemove: () => session.remove(index),
+              tileMenu: widget.tileMenu,
             );
           },
         ),
@@ -86,15 +89,18 @@ class FilmstripTile extends StatefulWidget {
   final BatchItem item;
   final bool selected;
   final ThumbnailLoader? thumbnails;
-  final VoidCallback onTap;
+  final VoidCallback onTap, onRemove;
 
   const FilmstripTile({
     super.key,
     required this.item,
     required this.selected,
     required this.onTap,
+    required this.onRemove,
     this.thumbnails,
+    this.tileMenu = true,
   });
+  final bool tileMenu;
 
   @override
   State<FilmstripTile> createState() => _FilmstripTileState();
@@ -173,6 +179,30 @@ class _FilmstripTileState extends State<FilmstripTile> {
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: 3),
                       child: Text('RAW', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ),
+              if (widget.selected && widget.tileMenu)
+                Positioned(
+                  left: 0,
+                  bottom: 0,
+                  child: Material(
+                    color: const Color(0xB0000000),
+                    child: PopupMenuButton<VoidCallback>(
+                      tooltip: 'Remove this photo',
+                      padding: EdgeInsets.zero,
+                      onSelected: (run) => run(),
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: widget.onRemove,
+                          child: const Text('Remove from list (file is kept)'),
+                        ),
+                      ],
+                      child: const SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Icon(Icons.more_horiz, size: 22, color: Colors.white),
+                      ),
                     ),
                   ),
                 ),

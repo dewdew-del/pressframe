@@ -140,6 +140,15 @@ void main() {
     expect(find.text('Next'), findsOneWidget);
   });
 
+  testWidgets('the remove button removes the selected photo only', (tester) async {
+    final session = await pumpShell(tester, photos: 2);
+    final kept = session.items[1].path;
+    await tester.tap(find.byTooltip('Remove from list (file is kept)'));
+    await tester.pumpAndSettle();
+    expect(session.items.single.path, kept);
+    expect(session.selectedIndex, 0);
+  });
+
   testWidgets('the logo asks to save or discard, and Discard empties the session', (tester) async {
     final session = await pumpShell(tester, photos: 2);
     await tester.tap(find.byKey(const ValueKey('app-home')));

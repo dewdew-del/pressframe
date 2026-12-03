@@ -28,12 +28,12 @@ Future<Session> pumpShell(WidgetTester tester) async {
 void main() {
   testWidgets('Rotate right turns the photo and clears the crop', (tester) async {
     final session = await pumpShell(tester);
-    await tester.tap(find.text('Rotate right'));
+    await tester.tap(find.byTooltip('Rotate right'));
     await tester.pump();
     expect(session.selected!.quarterTurns, 1);
     expect(session.selected!.crop, isNull);
-    await tester.tap(find.text('Rotate left'));
-    await tester.tap(find.text('Rotate left'));
+    await tester.tap(find.byTooltip('Rotate left'));
+    await tester.tap(find.byTooltip('Rotate left'));
     await tester.pump();
     expect(session.selected!.quarterTurns, 3);
   });
@@ -59,7 +59,7 @@ void main() {
     final session = await pumpShell(tester);
     session.updateSelected((i) => i.copyWith(straighten: 5));
     await tester.pump();
-    await tester.tap(find.text('Reset crop'));
+    await tester.tap(find.byTooltip('Reset crop'));
     await tester.pump();
     expect(session.selected!.crop, isNull);
     expect(session.selected!.straighten, 0);

@@ -128,7 +128,7 @@ class _TemplateEditorState extends State<TemplateEditor> {
               children: [
                 Expanded(child: preview),
                 const VerticalDivider(width: 1),
-                SizedBox(width: 320, child: controls),
+                SizedBox(width: 280, child: controls),
               ],
             )
           : Column(
@@ -240,6 +240,7 @@ class _TemplateEditorState extends State<TemplateEditor> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: SegmentedButton<BandEdge>(
+                showSelectedIcon: false, // the check mark made "Bottom" wrap onto two lines
                 segments: const [
                   ButtonSegment(value: BandEdge.top, label: Text('Top')),
                   ButtonSegment(value: BandEdge.bottom, label: Text('Bottom')),

@@ -176,6 +176,17 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Takes one photo out of the batch. The file on disk is not touched.
+  void remove(int index) {
+    if (index < 0 || index >= _items.length) return;
+    _endDrag();
+    final path = _items.removeAt(index).path;
+    _undo.remove(path);
+    _redo.remove(path);
+    if (_selected > index || _selected >= _items.length) _selected = _selected > 0 ? _selected - 1 : 0;
+    notifyListeners();
+  }
+
   /// Adds the photos behind [paths] and returns the files that could not be read.
   Future<List<String>> import(List<String> paths) async {
     final result = await importPaths(paths, existing: {for (final i in _items) i.path});
