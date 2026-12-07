@@ -23,6 +23,7 @@ void main() {
     blacks: -0.35,
     texture: 0.45,
     clarity: -0.55,
+    denoise: 0.65,
   );
 
   test('EditParams survives a JSON round trip', () {
@@ -39,6 +40,8 @@ void main() {
     final old = EditParams.fromJson({'exposure': 0.5, 'sharpen': 0.2});
     expect((old.whites, old.blacks, old.texture, old.clarity), (0.0, 0.0, 0.0, 0.0));
     expect(EditParams.fromJson({'clarity': 9}).clarity, 1.0);
+    expect(back.denoise, 0.65);
+    expect(EditParams.fromJson({'denoise': -3}).denoise, 0.0);
     expect(full.copyWith(whites: 0), isNot(full));
   });
 

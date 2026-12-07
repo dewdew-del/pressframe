@@ -8,7 +8,7 @@ uniform vec4 uRowX;   // xyz: output pixel -> source u,  w: sharpen step in u
 uniform vec4 uRowY;   // xyz: output pixel -> source v,  w: sharpen step in v
 uniform vec4 uLight;  // exposure, contrast, highlights, shadows
 uniform vec4 uColor;  // temperature, tint, saturation, vibrance
-uniform vec4 uDetail; // sharpen, texture, clarity
+uniform vec4 uDetail; // sharpen, texture, clarity, denoise
 uniform vec4 uTone;   // whites, blacks
 uniform sampler2D uTex;
 
@@ -40,6 +40,29 @@ void main() {
   vec3 s = texture(uTex, uv + vec2(0.0, t.y)).rgb;
   vec3 e = texture(uTex, uv + vec2(t.x, 0.0)).rgb;
   vec3 w = texture(uTex, uv - vec2(t.x, 0.0)).rgb;
+  // Noise reduction: average with neighbours that look alike, so grain fades but edges
+  // stay. Runs before sharpen so sharpen does not lift the grain again.
+  // shortcut: 17-tap bilateral, switch to a real NLM pass if heavy high-ISO noise remains
+  if (uDetail.w > 0.0) {
+    float sigma = 0.02 + 0.10 * uDetail.w; // how different a neighbour may be and still count
+    vec3 sum = c;
+    float wsum = 1.0;
+    for (int i = 0; i < 16; i++) {
+      float a = float(i) * 0.7853982; // 8 directions, two rings
+      float r = i < 8 ? 1.5 : 3.0;
+      vec3 q = texture(uTex, uv + vec2(cos(a), sin(a)) * r * t).rgb;
+      vec3 d = q - c;
+      float k = exp(-dot(d, d) / (2.0 * sigma * sigma));
+      sum += q * k;
+      wsum += k;
+    }
+    vec3 soft = sum / wsum;
+    c = mix(c, soft, uDetail.w);
+    n = mix(n, soft, uDetail.w);
+    s = mix(s, soft, uDetail.w);
+    e = mix(e, soft, uDetail.w);
+    w = mix(w, soft, uDetail.w);
+  }
   c += uDetail.x * (4.0 * c - n - s - e - w);
   // Texture lifts fine detail, clarity lifts mid-size contrast in the midtones.
   if (uDetail.y != 0.0) {

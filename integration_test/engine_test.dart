@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -193,6 +194,43 @@ void main() {
     );
     expect(meanLuma(whites), greaterThan(meanLuma(neutral)), reason: 'whites up brightens');
     expect(meanLuma(blacks), lessThan(meanLuma(neutral)), reason: 'blacks down darkens');
+  });
+
+  testWidgets('noise reduction smooths grain but keeps a hard edge', (tester) async {
+    // Left half dark gray, right half light gray, both with strong random grain.
+    const w = 512, h = 256;
+    final rnd = math.Random(7);
+    final px = Uint8List(w * h * 4);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final v = ((x < w ~/ 2 ? 60 : 190) + rnd.nextInt(41) - 20).clamp(0, 255);
+        final i = (y * w + x) * 4;
+        px[i] = px[i + 1] = px[i + 2] = v;
+        px[i + 3] = 255;
+      }
+    }
+    final done = Completer<ui.Image>();
+    ui.decodeImageFromPixels(px, w, h, ui.PixelFormat.rgba8888, done.complete);
+    final noisy = await done.future;
+
+    // Grain = average jump between horizontal neighbours inside the left half.
+    double grain(Uint8List p) {
+      var sum = 0, n = 0;
+      for (var y = 10; y < h - 10; y++) {
+        for (var x = 10; x < w ~/ 2 - 10; x++) {
+          sum += (p[(y * w + x) * 4] - p[(y * w + x + 1) * 4]).abs();
+          n++;
+        }
+      }
+      return sum / n;
+    }
+
+    final before = await renderer.renderRgba(job(noisy, w, h));
+    final after = await renderer.renderRgba(job(noisy, w, h, edit: const EditParams(denoise: 1)));
+    expect(grain(after), lessThan(grain(before) * 0.6), reason: 'grain drops');
+    final y = h ~/ 2;
+    final edge = pixel(after, w, w ~/ 2 + 4, y).r * 255 - pixel(after, w, w ~/ 2 - 5, y).r * 255;
+    expect(edge, greaterThan(100), reason: 'the dark/light edge stays sharp');
   });
 
   testWidgets('output is the right way up', (tester) async {

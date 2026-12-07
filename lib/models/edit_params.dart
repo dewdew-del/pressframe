@@ -5,6 +5,7 @@ class EditParams {
   final double temperature, tint, saturation, vibrance; // -1..1
   final double sharpen; // 0..1
   final double whites, blacks, texture, clarity; // -1..1
+  final double denoise; // 0..1
 
   const EditParams({
     this.exposure = 0,
@@ -20,6 +21,7 @@ class EditParams {
     this.blacks = 0,
     this.texture = 0,
     this.clarity = 0,
+    this.denoise = 0,
   });
 
   static const neutral = EditParams();
@@ -38,6 +40,7 @@ class EditParams {
     double? blacks,
     double? texture,
     double? clarity,
+    double? denoise,
   }) => EditParams(
     exposure: exposure ?? this.exposure,
     contrast: contrast ?? this.contrast,
@@ -52,12 +55,13 @@ class EditParams {
     blacks: blacks ?? this.blacks,
     texture: texture ?? this.texture,
     clarity: clarity ?? this.clarity,
+    denoise: denoise ?? this.denoise,
   );
 
   List<double> get _values => [
     exposure, contrast, highlights, shadows,
     temperature, tint, saturation, vibrance, sharpen,
-    whites, blacks, texture, clarity,
+    whites, blacks, texture, clarity, denoise,
   ];
 
   Map<String, dynamic> toJson() => {
@@ -74,6 +78,7 @@ class EditParams {
     'blacks': blacks,
     'texture': texture,
     'clarity': clarity,
+    'denoise': denoise,
   };
 
   /// Missing or non-numeric keys become 0; values are clamped to their range,
@@ -98,6 +103,7 @@ class EditParams {
       blacks: v('blacks', -1, 1),
       texture: v('texture', -1, 1),
       clarity: v('clarity', -1, 1),
+      denoise: v('denoise', 0, 1),
     );
   }
 

@@ -61,6 +61,7 @@ final colorMore = [
 ];
 final detailSliders = [
   SliderSpec('Sharpen', 0, 1, (e) => e.sharpen, (e, v) => e.copyWith(sharpen: v)),
+  SliderSpec('Noise reduction', 0, 1, (e) => e.denoise, (e, v) => e.copyWith(denoise: v)),
 ];
 final detailMore = [
   SliderSpec('Texture', -1, 1, (e) => e.texture, (e, v) => e.copyWith(texture: v)),
